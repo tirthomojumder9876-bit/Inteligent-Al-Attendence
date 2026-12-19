@@ -19,40 +19,47 @@ def voice_attendance_dialog(selected_subject_id):
     audio_data = st.audio_input("Record classroom audio")
 
     if st.button('Analyze Audio', width='stretch', type='primary'):
-        with st.spinner('Prcessing Audio data'):
-            enrolled_res = supabase.table('subject_students').select("*, students(*)").eq('subject_id',selected_subject_id ).execute()
+        if not audio_data:
+            st.warning('Please record classroom audio before analyzing.')
+            return
+
+        with st.spinner('Processing audio data...'):
+            enrolled_res = supabase.table('subject_students').select("*, students(*)").eq('subject_id', selected_subject_id).execute()
             enrolled_students = enrolled_res.data
 
             if not enrolled_students:
                 st.warning('No students enrolled in this course')
                 return
             candidates_dict = {
-                s['students']['student_id'] : s['students']['voice_embedding'] 
-                for s in enrolled_students if s['students'].get('voice_embedding')
+                s['students']['student_id']: s['students']['voice_embedding']
+                for s in enrolled_students
+                if s.get('students') and s['students'].get('voice_embedding')
             }
 
             if not candidates_dict:
-                st.error('No enrolled students have voice profiles registerd')
+                st.error('No enrolled students have voice profiles registered.')
                 return
             
-            audio_bytes = audio_data.read()
+            audio_bytes = audio_data.getvalue()
 
             detected_scores = process_bulk_audio(audio_bytes, candidates_dict)
 
-            results, attendance_to_log  = [], []
+            results, attendance_to_log = [], []
 
             current_timestamp = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
 
             for node in enrolled_students:
-                student = node['students']
-                score  = detected_scores.get(student['student_id'], 0.0)
-                is_present= bool(score>0)
+                student = node.get('students')
+                if not student:
+                    continue
+                score = detected_scores.get(student['student_id'], 0.0)
+                is_present = bool(score > 0)
 
                 results.append({
                     "Name": student['name'],
                     "ID": student['student_id'],
-                    "Source": score if is_present else "-",
+                    "Source": f"Voice ({float(score):.2f})" if is_present else "-",
                     "Status": "✅ Present" if is_present else "❌ Absent"
                 })
 
@@ -62,9 +69,14 @@ def voice_attendance_dialog(selected_subject_id):
                     'timestamp': current_timestamp,
                     'is_present': bool(is_present)
                 })
-            st.session_state.voice_attendance_results = (pd.DataFrame(results), attendance_to_log)
+            if results:
+                st.session_state.voice_attendance_results = (pd.DataFrame(results), attendance_to_log)
+            else:
+                st.warning('No valid student records found for this course.')
 
-    if st.session_state.get('voice_attendance_results'):
-        st.divider()
-        df_results, logs = st.session_state.voice_attendance_results
-        show_attendance_result(df_results, logs)
+    saved_results = st.session_state.get('voice_attendance_results')
+    if saved_results:
+        df_results, logs = saved_results
+        if logs and logs[0].get('subject_id') == selected_subject_id:
+            st.divider()
+            show_attendance_result(df_results, logs)

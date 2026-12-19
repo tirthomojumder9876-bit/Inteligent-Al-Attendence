@@ -1,3 +1,4 @@
+from datetime import datetime
 from src.database.config import supabase
 import bcrypt
 
@@ -7,11 +8,16 @@ def hash_pass(pwd):
     return bcrypt.hashpw(pwd.encode(), bcrypt.gensalt()).decode()
 
 def check_pass(pwd, hashed):
-    return bcrypt.checkpw(pwd.encode(), hashed.encode())
+    if not pwd or not hashed:
+        return False
+    try:
+        return bcrypt.checkpw(pwd.encode(), hashed.encode())
+    except ValueError:
+        return False
 
 
 def check_teacher_exists(username):
-    # Check for unique username, returns false when username is already taken
+    # Returns True when username is already taken
     response = supabase.table("teachers").select("username").eq("username", username).execute()
     return len(response.data) > 0 
 
@@ -54,13 +60,18 @@ def get_teacher_subjects(teacher_id):
 
 
     for sub in subjects:
-        sub['total_students'] = sub.get("subject_students", [{}])[0].get('count', 0) if sub.get('subject_students') else 0
-        attendance = sub.get('attendance_logs', [])
-        unique_sessions = len(set(log['timestamp'] for log in attendance))
+        subject_students = sub.get("subject_students") or []
+        sub['total_students'] = subject_students[0].get('count', 0) if subject_students else 0
+        attendance = sub.get('attendance_logs') or []
+        unique_sessions = len({
+            datetime.fromisoformat(log['timestamp'].replace("Z", "+00:00")).replace(microsecond=0).isoformat()
+            for log in attendance
+            if log.get('timestamp')
+        })
         sub['total_classes'] = unique_sessions
 
 
-        sub.pop('subject_student', None)
+        sub.pop('subject_students', None)
         sub.pop('attendance_logs', None)
 
     return subjects

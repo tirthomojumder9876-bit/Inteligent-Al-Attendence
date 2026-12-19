@@ -1,10 +1,6 @@
 import streamlit as st
-from src.database.db import enroll_student_to_subject
-from src.database.config import supabase
-import time
-
-
 from src.database.db import create_attendance
+
 
 def show_attendance_result(df, logs):
     st.write('Please review attendance before confirming.')
@@ -16,19 +12,23 @@ def show_attendance_result(df, logs):
         if st.button('Discard', width='stretch'):
             st.session_state.voice_attendance_results = None
             st.session_state.attendance_images = []
+            st.session_state.processed_photo_ids = set()
             st.rerun()
 
     with col2:
         if st.button('Confirm & Save', width='stretch', type='primary'):
+            if not logs:
+                st.warning('No attendance records to save.')
+                return
             try:
                 create_attendance(logs)
                 st.toast("Attendance taken")
                 st.session_state.attendance_images = []
+                st.session_state.processed_photo_ids = set()
                 st.session_state.voice_attendance_results = None
                 st.rerun()
             except Exception as e:
-                st.error('Sync failed!')
-
+                st.error(f'Sync failed: {e}')
 
 
 @st.dialog("Attendance Reports")

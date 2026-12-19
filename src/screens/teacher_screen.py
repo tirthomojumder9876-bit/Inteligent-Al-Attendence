@@ -15,6 +15,7 @@ from src.components.dialog_attendance_results import attendance_result_dialog
 import numpy as np
 
 from datetime import datetime
+import time
 
 import pandas as pd
 
@@ -47,7 +48,12 @@ def teacher_dashboard():
         st.subheader(f"""Welcome, {teacher_data['name']} """)
         if st.button("Logout", type='secondary', key='loginbackbtn', shortcut="control+backspace"):
             st.session_state['is_logged_in'] = False
-            del st.session_state.teacher_data 
+            st.session_state.pop('teacher_data', None)
+            st.session_state.pop('user_role', None)
+            st.session_state.pop('current_teacher_tab', None)
+            st.session_state.pop('attendance_images', None)
+            st.session_state.pop('processed_photo_ids', None)
+            st.session_state.pop('voice_attendance_results', None)
             st.rerun()
 
 
@@ -105,7 +111,10 @@ def teacher_tab_take_attendance():
         st.warning('You havent created any subjects yet! Please create one to begin!')
         return
     
-    subject_options = {f"{s['name']} - {s['subject_code']}": s['subject_id'] for s in subjects}
+    subject_options = {
+        f"{s['name']} - {s['subject_code']} (Sec {s['section']})": s['subject_id']
+        for s in subjects
+    }
 
     col1, col2 = st.columns([3,1], vertical_alignment='bottom')
 
@@ -114,6 +123,7 @@ def teacher_tab_take_attendance():
 
     with col2:
         if st.button('Add Photos', type='primary', icon=':material/photo_prints:', width='stretch'):
+            st.session_state.processed_photo_ids = set()
             add_photos_dialog()
 
     selected_subject_id = subject_options[selected_subject_label]
@@ -133,6 +143,7 @@ def teacher_tab_take_attendance():
     with c1:
         if st.button('Clear all photos', width='stretch', type='tertiary', icon=':material/delete:', disabled=not has_photos):
             st.session_state.attendance_images = []
+            st.session_state.processed_photo_ids = set()
             st.rerun()
 
 
@@ -166,9 +177,11 @@ def teacher_tab_take_attendance():
 
 
                     for node in enrolled_students:
-                        student = node['students']
+                        student = node.get('students')
+                        if not student:
+                            continue
                         sources = all_detected_ids.get(int(student['student_id']), [])
-                        is_present= len(sources) > 0
+                        is_present = len(sources) > 0
 
                         results.append({
                             "Name": student['name'],
@@ -184,7 +197,10 @@ def teacher_tab_take_attendance():
                             'is_present': bool(is_present)
                         })
 
-                attendance_result_dialog(pd.DataFrame(results), attendance_to_log)
+                    if results:
+                        attendance_result_dialog(pd.DataFrame(results), attendance_to_log)
+                    else:
+                        st.warning('No valid student records found for this course.')
 
     with c3:
         if st.button('Use Voice Attendance', type='primary', width='stretch', icon=':material/mic:'):
@@ -219,18 +235,19 @@ def teacher_tab_manage_subjects():
                 ("🫂", "Students", sub['total_students']),
                 ("🕰️", "Classes", sub['total_classes']),
             ]
-        def share_btn():
-            if st.button(f"Share Code: {sub['name']}", key=f"share_{sub['subject_code']}", icon=":material/share:"):
-                share_subject_dialog(sub['name'], sub['subject_code'])
-            st.space()
 
-        subject_card(
-            name = sub['name'],
-            code = sub['subject_code'],
-            section = sub['section'],
-            stats=stats,
-            footer_callback=share_btn
-        )
+            def share_btn(subject=sub):
+                if st.button(f"Share Code: {subject['name']}", key=f"share_{subject['subject_id']}", icon=":material/share:"):
+                    share_subject_dialog(subject['name'], subject['subject_code'])
+                st.space()
+
+            subject_card(
+                name=sub['name'],
+                code=sub['subject_code'],
+                section=sub['section'],
+                stats=stats,
+                footer_callback=share_btn
+            )
     else:
         st.info("NO SUBJECTS FOUND. CREATE ONE ABOVE")
 
@@ -243,18 +260,31 @@ def teacher_tab_attendance_records():
     records = get_attendance_for_teacher(teacher_id)
 
     if not records:
+        st.info('No attendance records found yet.')
         return
     
     data = []
 
     for r in records:
         ts = r.get('timestamp')
+        subject = r.get('subjects') or {}
+        if ts:
+            try:
+                parsed_ts = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                formatted_time = parsed_ts.strftime("%Y-%m-%d %I:%M %p")
+                ts_group = parsed_ts.replace(microsecond=0).isoformat()
+            except ValueError:
+                formatted_time = ts
+                ts_group = ts.split(".")[0].rstrip("Z")
+        else:
+            formatted_time = "N/A"
+            ts_group = "Unknown"
 
         data.append({
-            "ts_group": ts.split(".")[0] if ts else None,
-            "Time": datetime.fromisoformat(ts).strftime("%Y-%m-%d %I:%M %p") if ts else "N'A",
-            "Subject": r['subjects']['name'],
-            "Subject Code":r['subjects']['subject_code'],
+            "ts_group": ts_group,
+            "Time": formatted_time,
+            "Subject": subject.get('name', 'Unknown'),
+            "Subject Code": subject.get('subject_code', 'N/A'),
             "is_present": bool(r.get('is_present', False))
         })
 
@@ -273,7 +303,7 @@ def teacher_tab_attendance_records():
     )
 
     summary['Attendance Stats'] = (
-        "✅ " + summary['Present_Count'].astype(str) + " /"
+        "✅ " + summary['Present_Count'].astype(str) + " / "
         + summary['Total_Count'].astype(str) + ' Students'
     )
 
@@ -285,6 +315,7 @@ def teacher_tab_attendance_records():
 
 
 def login_teacher(username, password):
+    username = (username or "").strip()
     if not username or not password:
         return False
     
@@ -326,7 +357,6 @@ def teacher_screen_login():
         if st.button('Login', icon=':material/passkey:', shortcut='control+enter', width='stretch'):
             if login_teacher(teacher_username, teacher_pass):
                 st.toast("welcome back!", icon="👋")
-                import time
                 time.sleep(1)
                 st.rerun()
             else:
@@ -335,12 +365,15 @@ def teacher_screen_login():
     with btnc2:
         if st.button('Register Instead', type="primary", icon=':material/passkey:', width='stretch'):
             st.session_state.teacher_login_type = 'register'
+            st.rerun()
 
     footer_dashboard()
 
 
 
 def register_teacher(teacher_username, teacher_name, teacher_pass, teacher_pass_confirm):
+    teacher_username = (teacher_username or "").strip()
+    teacher_name = (teacher_name or "").strip()
     if not teacher_username or not teacher_name or not teacher_pass:
         return False, "All Fields are required!"
     if check_teacher_exists(teacher_username):
@@ -350,7 +383,7 @@ def register_teacher(teacher_username, teacher_name, teacher_pass, teacher_pass_
     
     try:
         create_teacher(teacher_username, teacher_pass, teacher_name)
-        return True, "Sucessfully Created! Login Now"
+        return True, "Successfully Created! Login Now"
     except Exception as e:
         return False, "Unexpected Error!"
     
@@ -389,7 +422,6 @@ def teacher_screen_register():
             success, message = register_teacher(teacher_username, teacher_name, teacher_pass, teacher_pass_confirm)
             if success:
                 st.success(message)
-                import time
                 time.sleep(2)
                 st.session_state.teacher_login_type = "login"
                 st.rerun()
@@ -400,5 +432,6 @@ def teacher_screen_register():
     with btnc2:
         if st.button('Login Instead', type="primary", icon=':material/passkey:', width='stretch'):
             st.session_state.teacher_login_type = 'login'
+            st.rerun()
 
     footer_dashboard()

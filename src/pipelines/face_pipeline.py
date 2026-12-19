@@ -26,6 +26,10 @@ def load_dlib_models():
 
 def get_face_embeddings(image_np):
     detector, sp, facerec = load_dlib_models()
+    image_np = np.asarray(image_np)
+    if image_np.ndim == 3 and image_np.shape[2] == 4:
+        image_np = image_np[:, :, :3]
+    image_np = np.ascontiguousarray(image_np, dtype=np.uint8)
     faces = detector(image_np, 1)
 
     encodings= []
@@ -50,25 +54,24 @@ def get_trained_model():
     
     for student in student_db:
         embedding = student.get('face_embedding')
-        if embedding:
+        student_id = student.get('student_id')
+        if embedding is not None and len(embedding) > 0 and student_id is not None:
             X.append(np.array(embedding))
-            y.append(student.get('student_id'))
+            y.append(student_id)
 
-    if len(X) ==0:
-        return 0
+    if len(X) == 0:
+        return None
     
-    clf = SVC(kernel='linear', probability=True, class_weight='balanced')
-
-    try:
+    clf = None
+    if len(set(y)) >= 2:
+        clf = SVC(kernel='linear', probability=True, class_weight='balanced')
         clf.fit(X, y)
-    except ValueError:
-        pass
 
-    return {'clf': clf, 'X':X, "y":y}
+    return {'clf': clf, 'X': X, 'y': y}
 
 
 def train_classifier():
-    st.cache_resource.clear()
+    get_trained_model.clear()
     model_data = get_trained_model()
     return bool(model_data)
 
@@ -90,14 +93,18 @@ def predict_attendance(class_image_np):
     all_students = sorted(list(set(y_train)))
 
     for encoding in encodings:
-        if len(all_students)>= 2:
-            predicted_id= int(clf.predict([encoding])[0])
+        if len(all_students) >= 2 and clf is not None:
+            predicted_id = int(clf.predict([encoding])[0])
         else:
             predicted_id = int(all_students[0])
 
-        student_embedding = X_train[y_train.index(predicted_id)]
+        student_embeddings = [
+            emb for emb, label in zip(X_train, y_train) if int(label) == predicted_id
+        ]
 
-        best_match_score = np.linalg.norm(student_embedding - encoding)
+        best_match_score = min(
+            np.linalg.norm(emb - encoding) for emb in student_embeddings
+        )
 
         resemblance_threshold = 0.6
 

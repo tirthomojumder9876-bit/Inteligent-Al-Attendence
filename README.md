@@ -1,6 +1,6 @@
 # 🎓 SnapClass — AI-Powered Dual-Modality Classroom Attendance
 
-[![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/Frontend-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![Supabase](https://img.shields.io/badge/Backend-Supabase%20(PostgreSQL)-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
 [![PyTorch](https://img.shields.io/badge/AI-PyTorch%20%7C%20dlib%20%7C%20scikit--learn-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
@@ -75,13 +75,13 @@ Neither AI pipeline writes directly to the database. Every automated prediction 
 ## 🚀 Getting Started
 
 ### 1. Prerequisites
-* **Python 3.9+**
+* **Python 3.10+**
 * CMake and a C++ compiler (required for building `dlib`)
 * A [Supabase](https://supabase.com/) project (PostgreSQL database)
 
 ### 2. Clone the Repository
 ```bash
-git clone [https://github.com/tirthomojumder9876-bit/Inteligent-Al-Attendence.git](https://github.com/tirthomojumder9876-bit/Inteligent-Al-Attendence.git)
+git clone https://github.com/tirthomojumder9876-bit/Inteligent-Al-Attendence.git
 cd Inteligent-Al-Attendence
 ```
 
@@ -102,11 +102,11 @@ pip install -r requirements.txt
 ```
 
 ### 5. Configure Environment Variables
-Create a `.env` file or `.streamlit/secrets.toml` in the project root with your Supabase credentials:
+Create a `.streamlit/secrets.toml` file (or set environment variables) with your Supabase credentials:
 
 ```toml
 # .streamlit/secrets.toml
-SUPABASE_URL = "[https://your-project-id.supabase.co](https://your-project-id.supabase.co)"
+SUPABASE_URL = "https://your-project-id.supabase.co"
 SUPABASE_KEY = "your-anon-or-service-role-key"
 ```
 

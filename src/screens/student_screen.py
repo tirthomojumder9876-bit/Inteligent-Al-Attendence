@@ -12,6 +12,7 @@ from src.database.db import get_all_students, create_student, get_student_subjec
 import time
 
 from src.components.dialog_enroll import enroll_dialog
+from src.components.dialog_auto_enroll import auto_enroll_dialog
 from src.components.subject_card import subject_card
 
 def student_dashboard():
@@ -24,7 +25,8 @@ def student_dashboard():
         st.subheader(f"""Welcome, {student_data['name']} """)
         if st.button("Logout", type='secondary', key='loginbackbtn', shortcut="control+backspace"):
             st.session_state['is_logged_in'] = False
-            del st.session_state.student_data 
+            st.session_state.pop('student_data', None)
+            st.session_state.pop('user_role', None)
             st.rerun()
 
 
@@ -40,6 +42,10 @@ def student_dashboard():
 
     st.divider()
 
+
+    join_code = st.query_params.get("join-code")
+    if join_code:
+        auto_enroll_dialog(join_code)
 
     with st.spinner('Loading your enrolled subjects..'):
         subjects = get_student_subjects(student_id)
@@ -61,16 +67,18 @@ def student_dashboard():
 
     cols = st.columns(2)
     for i, sub_node in enumerate(subjects):
-        sub = sub_node['subjects']
+        sub = sub_node.get('subjects')
+        if not sub:
+            continue
         sid = sub['subject_id']
 
 
-        stats = stats_map.get(sid,{"total":0, "attended": 0} )
-        def unenroll_button():
-                if st.button("Unenroll from tihs course", type='tertiary', width='stretch', icon=':material/delete_forever:'):
-                    unenroll_student_to_subject(student_id, sid)
-                    st.toast(f'Unenrolled from {sub['name']} successfully!')
-                    st.rerun()
+        stats = stats_map.get(sid, {"total": 0, "attended": 0})
+        def unenroll_button(student_id=student_id, sid=sid, sub_name=sub['name']):
+            if st.button("Unenroll from this course", key=f"unenroll_{sid}", type='tertiary', width='stretch', icon=':material/delete_forever:'):
+                unenroll_student_to_subject(student_id, sid)
+                st.toast(f"Unenrolled from {sub_name} successfully!")
+                st.rerun()
 
         with cols[i % 2]:
 
@@ -114,7 +122,7 @@ def student_screen():
     photo_source = st.camera_input("Position your face in the center")
 
     if photo_source:
-        img = np.array(Image.open(photo_source))
+        img = np.array(Image.open(photo_source).convert("RGB"))
 
         with st.spinner('AI is scanning..'):
             detected, all_ids, num_faces = predict_attendance(img)
@@ -133,9 +141,12 @@ def student_screen():
                         st.session_state.is_logged_in = True
                         st.session_state.user_role = 'student'
                         st.session_state.student_data = student
-                        st.toast(f'Welcome Back {student['name']}')
+                        st.toast(f"Welcome Back {student['name']}")
                         time.sleep(1)
                         st.rerun()
+                    else:
+                        train_classifier()
+                        st.warning('Could not load your profile. Please try scanning again.')
                 else:
                     st.info('Face not recognized! You might be a new student!')
                     show_registration = True
@@ -145,7 +156,7 @@ def student_screen():
             new_name = st.text_input("Enter your name", placeholder='E.g. Tirtho Mojumdar')
 
             st.subheader('Optional : Voice Enrollment')
-            st.info("Enroll your for voice only attendance")
+            st.info("Enroll your voice for voice-only attendance")
 
 
             audio_data = None
@@ -156,25 +167,27 @@ def student_screen():
                 st.error('Audio Data failed!')
 
             if st.button('Create Account', type='primary'):
-                if new_name:
+                clean_name = new_name.strip()
+                if clean_name:
                     with st.spinner('Creating profile..'):
-                        img = np.array(Image.open(photo_source))
-                        encodings= get_face_embeddings(img)
+                        encodings = get_face_embeddings(img)
                         if encodings:
                             face_emb = encodings[0].tolist()
 
                             voice_emb = None
                             if audio_data:
-                                voice_emb = get_voice_embedding(audio_data.read())
+                                voice_emb = get_voice_embedding(audio_data.getvalue())
+                                if voice_emb is None:
+                                    st.toast('Voice sample could not be processed; profile created without voice enrollment.')
 
-                            response_data = create_student(new_name, face_embedding=face_emb, voice_embedding=voice_emb)
+                            response_data = create_student(clean_name, face_embedding=face_emb, voice_embedding=voice_emb)
 
                             if response_data:
                                 train_classifier()
                                 st.session_state.is_logged_in = True
                                 st.session_state.user_role = 'student'
                                 st.session_state.student_data = response_data[0]
-                                st.toast(f'Profile Created! Hi {new_name}!')
+                                st.toast(f'Profile Created! Hi {clean_name}!')
                                 time.sleep(1)
                                 st.rerun()
                         else:
